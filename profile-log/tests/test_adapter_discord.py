@@ -159,3 +159,18 @@ def test_run_backoff():
     g = discord.DiscordGateway(Recorder(), TOKEN, opener=opener_for([]), connect=connect, sleep=sleeps.append)
     g.run(stop, max_backoff=4)
     assert sleeps == [1, 2, 4, 4]
+
+
+def test_cli_discord():
+    from agentmesh_log import cli
+    args = cli.parser().parse_args(['adapter', 'discord', '--home', 'H', '--config', 'c.json', '--agent-key', 'k'])
+    assert (args.command, args.action, args.config, args.agent_key) == ('adapter', 'discord', 'c.json', 'k')
+    gateway = cli.adapter_transport('discord', Recorder(), {'AGENTMESH_DISCORD_BOT_TOKEN': TOKEN})
+    assert isinstance(gateway, discord.DiscordGateway) and gateway.adapter.__class__ is Recorder
+    with pytest.raises(discord.DiscordError) as error: cli.adapter_transport('discord', Recorder(), {'AGENTMESH_SLACK_BOT_TOKEN': 'xoxb-2'})
+    assert 'AGENTMESH_DISCORD_BOT_TOKEN' in str(error.value)
+    from agentmesh_log.adapters import slack
+    env = {'AGENTMESH_SLACK_APP_TOKEN': 'xapp-1', 'AGENTMESH_SLACK_BOT_TOKEN': 'xoxb-2'}
+    assert isinstance(cli.adapter_transport('slack', Recorder(), env), slack.SlackSocket)
+    with pytest.raises(ValueError): cli.adapter_transport('line', Recorder(), env)
+    assert 'allow_shared_channels' not in cli.ADAPTER_CONFIG['discord']   # Discord has no shared-channel signal

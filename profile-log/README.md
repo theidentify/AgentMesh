@@ -820,8 +820,32 @@ Mention the bot with `recall <query>`, `tasks [status]`, `task <ID>`, `note <ID>
 - **What Slack sees:** replies are short, show only `general` and `internal` memory, and are stored by
   Slack under its own retention. Notes and memories written from Slack are attributed to the
   adapter's agent, with the sender's account prefix in the text.
-- **Platforms:** `chat-link` already accepts `discord`, `teams` and `line`, but only the Slack
-  transport exists so far.
+- **Platforms:** Slack and Discord (below). `chat-link` also accepts `teams` and `line`, but their
+  transports do not exist yet.
+
+### Discord adapter
+
+The same adapter core over the Discord **Gateway**, an outbound WebSocket. As with Slack, the device
+needs no public URL, tunnel or interactions endpoint. Not yet tested against a live Discord application.
+
+1. **Create a Discord application** with a bot user and copy its token. Leave the privileged intents
+   (Message Content, Server Members, Presence) off: the adapter asks only for `GUILD_MESSAGES`, and
+   Discord still delivers the text of messages that mention the bot. Invite the bot with the
+   `bot` scope and the permissions View Channels, Send Messages and Read Message History.
+2. **Give the adapter its own agent**, as for Slack (`--name discord`, no `--allow-secret`).
+3. **Map channel IDs to scopes** (Developer Mode → Copy Channel ID):
+   `{"profile": "work", "channels": {"123456789012345678": "work/mesh"}}`. Discord has no
+   shared-channel flag, so `allow_shared_channels` is refused. A thread has its own ID and is answered
+   only when that ID is mapped.
+4. **Link people** with `workspace chat-link --platform discord --user <Discord user ID>`.
+5. **Run it.** The token comes from the environment only.
+   ```sh
+   AGENTMESH_DISCORD_BOT_TOKEN=… python -m agentmesh_log.cli adapter discord --home H --config discord.json --agent-key DISCORD_AGENT_KEY
+   ```
+
+Mention the bot with the same commands as on Slack. Bots, webhooks, direct messages and system messages
+are ignored. Replies are Discord replies with every mention disabled and link embeds suppressed, cut to
+2,000 characters, and stored by Discord under its own retention.
 
 ## Devices and recovery
 

@@ -133,6 +133,8 @@ def parser():
     adapter=commands.add_parser('adapter',help='run a chat adapter on this device'); adapter_sub=adapter.add_subparsers(dest='action',required=True)
     a=adapter_sub.add_parser('slack',help='Slack Socket Mode (tokens from AGENTMESH_SLACK_APP_TOKEN / AGENTMESH_SLACK_BOT_TOKEN)'); home(a)
     a.add_argument('--config',required=True); a.add_argument('--agent-key',required=True)
+    a=adapter_sub.add_parser('discord',help='Discord Gateway (token from AGENTMESH_DISCORD_BOT_TOKEN)'); home(a)
+    a.add_argument('--config',required=True); a.add_argument('--agent-key',required=True)
     wgrant=ws_sub.add_parser('grant',help="give a member's device the keys of workspace scopes"); home(wgrant)
     wgrant.add_argument('--device',required=True); wgrant.add_argument('--scope',action='append',required=True)
     setting=ws_sub.add_parser('settings'); home(setting); setting.add_argument('--profile',required=True)
@@ -681,18 +683,32 @@ def refuse_unattended(registry,state):
     if device_class(registry,state.device.device_id)!='workstation': raise ValueError('denied')
 
 
+ADAPTER_CONFIG={'slack':{'profile','channels','allow_shared_channels'},'discord':{'profile','channels'}}
+
+
+def adapter_transport(platform,adapter,environ):
+    """The chat transport for a platform. Tokens come from the environment only."""
+    if platform=='slack':
+        from .adapters.slack import SlackSocket
+        return SlackSocket(adapter,environ.get('AGENTMESH_SLACK_APP_TOKEN'),environ.get('AGENTMESH_SLACK_BOT_TOKEN'))
+    if platform=='discord':
+        from .adapters.discord import DiscordGateway
+        return DiscordGateway(adapter,environ.get('AGENTMESH_DISCORD_BOT_TOKEN'))
+    raise ValueError('invalid_request')
+
+
 def execute_adapter(args,*,backend=None):
     """Run a chat adapter until interrupted. The sender's role is resolved from chat links on every message."""
     import os, threading
     from . import workspace
     from .adapters import links
     from .adapters.core import Adapter
-    from .adapters.slack import SlackSocket
     from .registry_store import now
     from .storage.filesystem import FilesystemStorage
+    platform=args.action
     home=BrokerHome(args.home); store=select_store(home,backend); local=FilesystemStorage(home.root/'replica')
     config=json.loads(Path(args.config).read_text(encoding='utf-8'))
-    if type(config) is not dict or set(config)-{'profile','channels','allow_shared_channels'} or type(config.get('profile')) is not str:
+    if type(config) is not dict or set(config)-ADAPTER_CONFIG[platform] or type(config.get('profile')) is not str:
         raise ValueError('invalid_request')
     def context():
         state=store.load(); registry=registry_of(local,state); ws_id=resolve(state,config['profile'])
@@ -700,17 +716,16 @@ def execute_adapter(args,*,backend=None):
         return state,registry,ws_id,workspace.load(local,ws_id,registry,owner)
     def identify(user):
         state,registry,ws_id,ws=context()
-        account=links.resolve(local,ws_id,registry,ws,'slack',user)
+        account=links.resolve(local,ws_id,registry,ws,platform,user)
         return account,(ws.role(account,now()) if account else None)
     def inbox_scopes():
         state,registry,ws_id,ws=context(); ns=names(state)
         return {ns[s] for s in ws.at(now()).settings.get('inbox.scopes',[]) if s in ns}
     client=BrokerClient.from_file(args.agent_key)
     try:
-        socket=SlackSocket(Adapter(client,config,identify,inbox_scopes,'slack'),
-                           os.environ.get('AGENTMESH_SLACK_APP_TOKEN'),os.environ.get('AGENTMESH_SLACK_BOT_TOKEN'))
+        transport=adapter_transport(platform,Adapter(client,config,identify,inbox_scopes,platform),os.environ)
         stop=threading.Event()
-        try: socket.run(stop)
+        try: transport.run(stop)
         except KeyboardInterrupt: stop.set()
         return {'ok':True}
     finally: client.close()

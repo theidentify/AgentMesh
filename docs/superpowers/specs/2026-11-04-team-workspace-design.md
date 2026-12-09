@@ -491,7 +491,15 @@ Differences from "Many members, each with their own bots" above, chosen while im
   Links are resolved on every message.
 - **Effective permission.** The adapter grant ∩ the channel's scope ∩ the sender's role. Unlinked
   users and contributors may only `remember`, in inbox scopes.
-- **Not built:** Discord, Teams and LINE transports. The core and the links are platform-neutral;
+- **Discord transport.** `adapters/discord.py` uses the Gateway (outbound WebSocket),
+  the Discord counterpart of Socket Mode, so no interactions endpoint or public URL is needed and no
+  Ed25519 request signatures apply. It asks only for the `GUILD_MESSAGES` intent: Discord sends the
+  text of messages that mention the bot without the privileged Message Content intent. Bots,
+  webhooks, direct messages and system messages are ignored; replies disable every mention and
+  suppress embeds. Channel IDs are global, so a thread is answered only if its own ID is mapped.
+  It runs with `agentmesh-log adapter discord`; there is no supervisor unit yet, and it has not
+  been run against a real Discord application.
+- **Not built:** Teams and LINE transports. The core and the links are platform-neutral;
   each still needs its own transport and verification.
 
 ## Owner decisions (2026-11-04)
